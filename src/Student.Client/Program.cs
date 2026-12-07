@@ -1,33 +1,67 @@
 ﻿
 using System.Net.Http.Json;
 
-// Địa chỉ của Registration API
 var apiBaseUrl = "http://localhost:5000";
 
-// Tạo HttpClient
-using var http = new HttpClient
+using var httpClient = new HttpClient
 {
     BaseAddress = new Uri(apiBaseUrl)
 };
 
+Console.WriteLine("=== COURSE REGISTRATION CLIENT ===");
+
 try
 {
-    // Gửi yêu cầu GET đến API
-    var result = await http.GetFromJsonAsync<ApiResponse>("/");
+    // 1. Xem danh sach hoc phan
+    Console.WriteLine("\nDanh sach hoc phan:");
 
-    Console.WriteLine("=== COURSE REGISTRATION SYSTEM ===");
-    Console.WriteLine($"Service: {result?.Service}");
-    Console.WriteLine($"Status: {result?.Status}");
-    Console.WriteLine($"Message: {result?.Message}");
+    var courses = await httpClient.GetFromJsonAsync<List<CourseDto>>(
+        "/courses"
+    );
+
+    if (courses is not null)
+    {
+        foreach (var course in courses)
+        {
+            Console.WriteLine(
+                $"{course.Id} - {course.Code} - {course.Name} " +
+                $"({course.RegisteredCount}/{course.Capacity})"
+            );
+        }
+    }
+
+    // 2. Dang ky hoc phan
+    Console.WriteLine("\nDang ky hoc phan:");
+
+    var request = new CreateRegistrationRequest(1001, 1);
+
+    var response = await httpClient.PostAsJsonAsync(
+        "/registrations",
+        request
+    );
+
+    Console.WriteLine(
+        $"HTTP Status: {(int)response.StatusCode}"
+    );
+
+    var responseBody = await response.Content.ReadAsStringAsync();
+
+    Console.WriteLine(responseBody);
 }
 catch (HttpRequestException ex)
 {
-    Console.WriteLine("Không thể kết nối đến Registration API.");
-    Console.WriteLine(ex.Message);
+    Console.WriteLine($"Loi ket noi API: {ex.Message}");
 }
 
-record ApiResponse(
-    string Service,
-    string Status,
-    string Message
+public sealed record CourseDto(
+    int Id,
+    string Code,
+    string Name,
+    int Capacity,
+    int RegisteredCount
+);
+
+public sealed record CreateRegistrationRequest(
+    int StudentId,
+    int CourseId
 );
