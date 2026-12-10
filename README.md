@@ -125,9 +125,21 @@ Dữ liệu sẽ được khởi tạo lại khi Registration.Api khởi động
 - Kết nối Student.Client với Registration.Api bằng HttpClient.
 - Kiểm thử các trường hợp đăng ký thành công, đăng ký trùng, học phần đầy và hủy đăng ký.
 
+### Tuần 3: Tích hợp SignalR để cập nhật thông tin thời gian thực
+
+- Tích hợp SignalR vào Registration.Api để hỗ trợ giao tiếp thời gian thực giữa Server và Client.
+- Xây dựng RegistrationHub để quản lý kết nối và theo dõi thông báo của sinh viên.
+- Sử dụng Group để phân nhóm Client theo mã sinh viên.
+- Tích hợp IHubContext để gửi thông báo từ REST API đến các Client đang theo dõi.
+- Gửi thông báo thời gian thực khi sinh viên đăng ký hoặc hủy đăng ký học phần.
+- Tích hợp Microsoft.AspNetCore.SignalR.Client vào Student.Client.
+- Kết hợp RESTful API và SignalR: HttpClient xử lý yêu cầu dữ liệu, SignalR nhận thông báo từ Server.
+- Xử lý tự động kết nối lại khi kết nối SignalR bị gián đoạn.
+- Hiển thị thông báo kèm thời gian theo múi giờ Việt Nam (UTC+7).
+- Kiểm thử chức năng thông báo trên nhiều Client, kiểm tra phân nhóm theo mã sinh viên và các sự kiện đăng ký, hủy đăng ký.
+
 ## 8. Kế hoạch phát triển tiếp theo
 
-- Tuần 3: Tích hợp SignalR để cập nhật thông tin thời gian thực.
 - Tuần 4: Thực hành GraphQL theo kế hoạch học tập.
 - Tuần 5: Tích hợp gRPC giữa các service.
 - Tuần 6: Tích hợp RabbitMQ.
