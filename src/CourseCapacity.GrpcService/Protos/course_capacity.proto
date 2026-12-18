@@ -1,0 +1,69 @@
+
+syntax = "proto3";
+
+option csharp_namespace = "CourseCapacity.GrpcService";
+
+package coursecapacity;
+
+// Ket qua cua cac thao tac giu cho
+enum CapacityResult {
+    CAPACITY_RESULT_UNSPECIFIED = 0;
+    SUCCESS = 1;
+    COURSE_NOT_FOUND = 2;
+    COURSE_FULL = 3;
+    ALREADY_RESERVED = 4;
+    RESERVATION_NOT_FOUND = 5;
+}
+
+// Course Capacity Service
+service CourseCapacity {
+
+    // Kiem tra so cho con trong
+    rpc GetAvailability (GetAvailabilityRequest)
+        returns (AvailabilityResponse);
+
+    // Giu cho hoc phan
+    rpc ReserveSeat (ReserveSeatRequest)
+        returns (ReserveSeatResponse);
+
+    // Tra lai cho hoc phan
+    rpc ReleaseSeat (ReleaseSeatRequest)
+        returns (ReleaseSeatResponse);
+}
+
+// Request kiem tra cho
+message GetAvailabilityRequest {
+    int32 course_id = 1;
+}
+
+// Response kiem tra cho
+message AvailabilityResponse {
+    bool found = 1;
+    int32 capacity = 2;
+    int32 reserved_count = 3;
+    int32 available_seats = 4;
+}
+
+// Request giu cho
+message ReserveSeatRequest {
+    int32 student_id = 1;
+    int32 course_id = 2;
+}
+
+// Response giu cho
+message ReserveSeatResponse {
+    CapacityResult result = 1;
+    int32 available_seats = 2;
+}
+
+// Request tra cho
+message ReleaseSeatRequest {
+    int32 student_id = 1;
+    int32 course_id = 2;
+}
+
+// Response tra cho
+message ReleaseSeatResponse {
+    CapacityResult result = 1;
+    int32 available_seats = 2;
+}

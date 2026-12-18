@@ -2,12 +2,22 @@
 using Registration.Api.Models;
 using Microsoft.AspNetCore.SignalR;
 using Registration.Api.Hubs;
-
+using CourseCapacity.GrpcService;
+using Grpc.Core;
+using CapacityGrpc =
+    CourseCapacity.GrpcService.CourseCapacity;
 var builder = WebApplication.CreateBuilder(args);
 
 // Đăng ký dịch vụ SignalR
 builder.Services.AddSignalR();
 
+builder.Services.AddGrpcClient<CapacityGrpc.CourseCapacityClient>(
+    options =>
+    {
+        options.Address = new Uri(
+            builder.Configuration["Grpc:CourseCapacityUrl"]!
+        );
+    });
 var app = builder.Build();
 
 // Dữ liệu học phần mẫu
@@ -33,16 +43,64 @@ app.MapGet("/", () =>
     });
 });
 
+
 // 1. GET /courses
-// Xem danh sách học phần
-app.MapGet("/courses", () =>
+// Xem danh sách học phần và số chỗ từ gRPC
+app.MapGet("/courses", async (
+    CapacityGrpc.CourseCapacityClient grpcClient) =>
 {
-    return Results.Ok(courses);
+    try
+    {
+        var result = new List<object>();
+
+        foreach (var course in courses)
+        {
+            var availability = await grpcClient.GetAvailabilityAsync(
+                new GetAvailabilityRequest
+                {
+                    CourseId = course.Id
+                }
+            );
+
+            if (!availability.Found)
+            {
+                return Results.Problem(
+                    title: "COURSE_CAPACITY_NOT_FOUND",
+                    detail: $"Không tìm thấy dữ liệu sức chứa của học phần {course.Id}.",
+                    statusCode: 503
+                );
+            }
+
+            result.Add(new
+            {
+                course.Id,
+                course.Code,
+                course.Name,
+                Capacity = availability.Capacity,
+                RegisteredCount = availability.ReservedCount,
+                AvailableSeats = availability.AvailableSeats
+            });
+        }
+
+        return Results.Ok(result);
+    }
+    catch (RpcException)
+    {
+        return Results.Problem(
+            title: "GRPC_UNAVAILABLE",
+            detail: "Không thể kết nối CourseCapacity gRPC Service.",
+            statusCode: 503
+        );
+    }
 });
 
+
+
 // 2. GET /courses/{id}
-// Xem chi tiết học phần
-app.MapGet("/courses/{id:int}", (int id) =>
+// Xem chi tiết học phần và số chỗ từ gRPC
+app.MapGet("/courses/{id:int}", async (
+    int id,
+    CapacityGrpc.CourseCapacityClient grpcClient) =>
 {
     var course = courses.FirstOrDefault(c => c.Id == id);
 
@@ -54,17 +112,52 @@ app.MapGet("/courses/{id:int}", (int id) =>
         ));
     }
 
-    return Results.Ok(course);
+    try
+    {
+        var availability = await grpcClient.GetAvailabilityAsync(
+            new GetAvailabilityRequest
+            {
+                CourseId = course.Id
+            }
+        );
+
+        if (!availability.Found)
+        {
+            return Results.Problem(
+                title: "COURSE_CAPACITY_NOT_FOUND",
+                detail: "Không tìm thấy dữ liệu sức chứa của học phần.",
+                statusCode: 503
+            );
+        }
+
+        return Results.Ok(new
+        {
+            course.Id,
+            course.Code,
+            course.Name,
+            Capacity = availability.Capacity,
+            RegisteredCount = availability.ReservedCount,
+            AvailableSeats = availability.AvailableSeats
+        });
+    }
+    catch (RpcException)
+    {
+        return Results.Problem(
+            title: "GRPC_UNAVAILABLE",
+            detail: "Không thể kết nối CourseCapacity gRPC Service.",
+            statusCode: 503
+        );
+    }
 });
 
-// 3. POST /registrations
-// Đăng ký học phần
+
 
 // 3. POST /registrations
-// Đăng ký học phần
+// Đăng ký học phần thông qua gRPC
 app.MapPost("/registrations", async (
     CreateRegistrationRequest request,
-    IHubContext<RegistrationHub> hubContext) =>
+    IHubContext<RegistrationHub> hubContext,
+    CapacityGrpc.CourseCapacityClient grpcClient) =>
 {
     var course = courses.FirstOrDefault(
         c => c.Id == request.CourseId
@@ -96,69 +189,116 @@ app.MapPost("/registrations", async (
     {
         return Results.BadRequest(new ApiError(
             "DUPLICATE_REGISTRATION",
-            "Sinh viên đã đăng kí học phần này"
+            "Sinh viên đã đăng ký học phần này"
         ));
     }
 
-    if (course.RegisteredCount >= course.Capacity)
+    try
     {
-        return Results.BadRequest(new ApiError(
-            "COURSE_FULL",
-            "Học phần đã đầy"
-        ));
-    }
-
-    var registration = new CourseRegistration(
-        nextRegistrationId++,
-        request.StudentId,
-        request.CourseId,
-        "Registered"
-    );
-
-    registrations.Add(registration);
-
-    var index = courses.FindIndex(c => c.Id == course.Id);
-
-    courses[index] = course with
-    {
-        RegisteredCount = course.RegisteredCount + 1
-    };
-
-    // Gửi thông báo SignalR đến các Client theo dõi sinh viên
-    await hubContext.Clients
-        .Group($"student:{registration.StudentId}")
-        .SendAsync(
-            "RegistrationChanged",
-            new
+        // Gọi gRPC để giữ chỗ
+        var reserveResult = await grpcClient.ReserveSeatAsync(
+            new ReserveSeatRequest
             {
-                Action = "Registered",
-                RegistrationId = registration.Id,
-                StudentId = registration.StudentId,
-                CourseId = course.Id,
-                CourseCode = course.Code,
-                CourseName = course.Name,
-                Message = $"Sinh vien {registration.StudentId} da dang ky hoc phan {course.Code}.",
-                ChangedAt = DateTimeOffset.UtcNow
+                StudentId = request.StudentId,
+                CourseId = request.CourseId
             }
         );
 
-    // Trả về kết quả REST API như Tuần 2
-    return Results.Created(
-        $"/registrations/{registration.Id}",
-        new RegistrationResponse(
-            registration.Id,
-            registration.StudentId,
-            registration.CourseId,
-            registration.Status
-        )
-    );
+        if (reserveResult.Result == CapacityResult.CourseFull)
+        {
+            return Results.BadRequest(new ApiError(
+                "COURSE_FULL",
+                "Học phần đã đầy"
+            ));
+        }
+
+        if (reserveResult.Result == CapacityResult.AlreadyReserved)
+        {
+            return Results.BadRequest(new ApiError(
+                "DUPLICATE_REGISTRATION",
+                "Sinh viên đã giữ chỗ học phần này"
+            ));
+        }
+
+        if (reserveResult.Result != CapacityResult.Success)
+        {
+            return Results.BadRequest(new ApiError(
+                "RESERVATION_FAILED",
+                "Không thể giữ chỗ học phần"
+            ));
+        }
+
+        var registration = new CourseRegistration(
+            nextRegistrationId,
+            request.StudentId,
+            request.CourseId,
+            "Registered"
+        );
+
+        try
+        {
+            registrations.Add(registration);
+            nextRegistrationId++;
+        }
+        catch
+        {
+            // Nếu tạo bản ghi thất bại, trả lại chỗ cho gRPC
+            await grpcClient.ReleaseSeatAsync(
+                new ReleaseSeatRequest
+                {
+                    StudentId = request.StudentId,
+                    CourseId = request.CourseId
+                }
+            );
+
+            throw;
+        }
+
+        // Gửi thông báo SignalR sau khi đăng ký thành công
+        await hubContext.Clients
+            .Group($"student:{registration.StudentId}")
+            .SendAsync(
+                "RegistrationChanged",
+                new
+                {
+                    Action = "Registered",
+                    RegistrationId = registration.Id,
+                    StudentId = registration.StudentId,
+                    CourseId = course.Id,
+                    CourseCode = course.Code,
+                    CourseName = course.Name,
+                    Message = $"Sinh vien {registration.StudentId} da dang ky hoc phan {course.Code}.",
+                    ChangedAt = DateTimeOffset.UtcNow
+                }
+            );
+
+        return Results.Created(
+            $"/registrations/{registration.Id}",
+            new RegistrationResponse(
+                registration.Id,
+                registration.StudentId,
+                registration.CourseId,
+                registration.Status
+            )
+        );
+    }
+    catch (RpcException)
+    {
+        return Results.Problem(
+            title: "GRPC_UNAVAILABLE",
+            detail: "Không thể kết nối CourseCapacity gRPC Service.",
+            statusCode: 503
+        );
+    }
 });
 
-// 4. DELETE /registrations/{id}
-// Hủy đăng ký học phần
+
+ // 4. DELETE /registrations/{id}
+ // Hủy đăng ký học phần thông qua gRPC
 app.MapDelete("/registrations/{id:int}", async (
     int id,
-    IHubContext<RegistrationHub> hubContext) =>
+    IHubContext<RegistrationHub> hubContext,
+    CapacityGrpc.CourseCapacityClient grpcClient) =>
 {
     var registration = registrations.FirstOrDefault(
         r => r.Id == id && r.Status == "Registered"
@@ -172,47 +312,82 @@ app.MapDelete("/registrations/{id:int}", async (
         ));
     }
 
-    registrations.Remove(registration);
-
     var course = courses.FirstOrDefault(
         c => c.Id == registration.CourseId
     );
 
-    if (course is not null)
+    try
     {
-        var index = courses.FindIndex(c => c.Id == course.Id);
+        // Gọi gRPC để trả lại chỗ
+        var releaseResult = await grpcClient.ReleaseSeatAsync(
+            new ReleaseSeatRequest
+            {
+                StudentId = registration.StudentId,
+                CourseId = registration.CourseId
+            }
+        );
 
-        courses[index] = course with
+        if (releaseResult.Result != CapacityResult.Success)
         {
-            RegisteredCount = Math.Max(
-                0,
-                course.RegisteredCount - 1
-            )
-        };
-    }
+            return Results.BadRequest(new ApiError(
+                "RELEASE_FAILED",
+                "Không thể trả lại chỗ học phần"
+            ));
+        }
 
-    await hubContext.Clients
-    .Group($"student:{registration.StudentId}")
-    .SendAsync(
-        "RegistrationChanged",
-        new
+       // Chỉ xóa bản ghi sau khi gRPC trả chỗ thành công
+if (!registrations.Remove(registration))
+{
+    // Hoàn tác việc trả chỗ nếu không xóa được bản ghi
+    await grpcClient.ReserveSeatAsync(
+        new ReserveSeatRequest
         {
-            Action = "Cancelled",
-            RegistrationId = registration.Id,
             StudentId = registration.StudentId,
-            CourseId = registration.CourseId,
-            CourseCode = course?.Code ?? "",
-            CourseName = course?.Name ?? "",
-            Message = $"Sinh vien {registration.StudentId} đã hủy đăng ký học phần.",
-            ChangedAt = DateTimeOffset.UtcNow
+            CourseId = registration.CourseId
         }
     );
 
-return Results.Ok(new
-{
-    message = "Hủy đăng ký thành công"
+    return Results.Problem(
+        title: "REGISTRATION_DELETE_FAILED",
+        detail: "Không thể xóa bản ghi đăng ký.",
+        statusCode: 500
+    );
+}
+
+        // Gửi thông báo SignalR
+        await hubContext.Clients
+            .Group($"student:{registration.StudentId}")
+            .SendAsync(
+                "RegistrationChanged",
+                new
+                {
+                    Action = "Cancelled",
+                    RegistrationId = registration.Id,
+                    StudentId = registration.StudentId,
+                    CourseId = registration.CourseId,
+                    CourseCode = course?.Code ?? "",
+                    CourseName = course?.Name ?? "",
+                    Message = $"Sinh vien {registration.StudentId} da huy dang ky hoc phan.",
+                    ChangedAt = DateTimeOffset.UtcNow
+                }
+            );
+
+        return Results.Ok(new
+        {
+            message = "Hủy đăng ký thành công",
+            availableSeats = releaseResult.AvailableSeats
+        });
+    }
+    catch (RpcException)
+    {
+        return Results.Problem(
+            title: "GRPC_UNAVAILABLE",
+            detail: "Không thể kết nối CourseCapacity gRPC Service.",
+            statusCode: 503
+        );
+    }
 });
-});
+
 
 // 5. GET /students/{studentId}/registrations
 // Xem danh sách học phần sinh viên đã đăng ký
