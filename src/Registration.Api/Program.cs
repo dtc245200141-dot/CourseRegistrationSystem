@@ -4,12 +4,17 @@ using Microsoft.AspNetCore.SignalR;
 using Registration.Api.Hubs;
 using CourseCapacity.GrpcService;
 using Grpc.Core;
+using Registration.Api.Messaging;
+using Messaging.Contracts;
 using CapacityGrpc =
     CourseCapacity.GrpcService.CourseCapacity;
 var builder = WebApplication.CreateBuilder(args);
 
 // Đăng ký dịch vụ SignalR
 builder.Services.AddSignalR();
+
+// Đăng ký RabbitMQ Publisher
+builder.Services.AddSingleton<RabbitMqPublisher>();
 
 builder.Services.AddGrpcClient<CapacityGrpc.CourseCapacityClient>(
     options =>
@@ -157,7 +162,8 @@ app.MapGet("/courses/{id:int}", async (
 app.MapPost("/registrations", async (
     CreateRegistrationRequest request,
     IHubContext<RegistrationHub> hubContext,
-    CapacityGrpc.CourseCapacityClient grpcClient) =>
+    CapacityGrpc.CourseCapacityClient grpcClient,
+    RabbitMqPublisher publisher) =>
 {
     var course = courses.FirstOrDefault(
         c => c.Id == request.CourseId
@@ -271,7 +277,16 @@ app.MapPost("/registrations", async (
                     ChangedAt = DateTimeOffset.UtcNow
                 }
             );
-
+        // Gửi sự kiện đăng ký vào RabbitMQ
+        await publisher.PublishAsync(new RegistrationEvent
+                {
+                    RegistrationId = registration.Id,
+                    StudentId = registration.StudentId,
+                    CourseId = registration.CourseId,
+                    EventType = "Registered",
+                    OccurredAtUtc = DateTime.UtcNow
+                }
+            );
         return Results.Created(
             $"/registrations/{registration.Id}",
             new RegistrationResponse(
@@ -298,7 +313,8 @@ app.MapPost("/registrations", async (
 app.MapDelete("/registrations/{id:int}", async (
     int id,
     IHubContext<RegistrationHub> hubContext,
-    CapacityGrpc.CourseCapacityClient grpcClient) =>
+    CapacityGrpc.CourseCapacityClient grpcClient,
+    RabbitMqPublisher publisher) =>
 {
     var registration = registrations.FirstOrDefault(
         r => r.Id == id && r.Status == "Registered"
@@ -371,7 +387,16 @@ if (!registrations.Remove(registration))
                     ChangedAt = DateTimeOffset.UtcNow
                 }
             );
-
+        // Gửi sự kiện hủy đăng ký vào RabbitMQ
+        await publisher.PublishAsync(new RegistrationEvent
+                {
+                    RegistrationId = registration.Id,
+                    StudentId = registration.StudentId,
+                    CourseId = registration.CourseId,
+                    EventType = "Cancelled",
+                    OccurredAtUtc = DateTime.UtcNow
+                }
+            );
         return Results.Ok(new
         {
             message = "Hủy đăng ký thành công",

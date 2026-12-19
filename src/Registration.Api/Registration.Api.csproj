@@ -7,8 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-  <Protobuf Include="..\CourseCapacity.GrpcService\Protos\course_capacity.proto"
-            GrpcServices="Client" />
+  <Protobuf Include="..\CourseCapacity.GrpcService\Protos\course_capacity.proto" GrpcServices="Client" />
 </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Google.Protobuf" Version="3.37.0" />
@@ -17,6 +16,10 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Messaging.Contracts\Messaging.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

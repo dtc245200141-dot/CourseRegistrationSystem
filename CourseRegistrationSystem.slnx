@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/CourseCapacity.GrpcService/CourseCapacity.GrpcService.csproj" />
+    <Project Path="src/Messaging.Contracts/Messaging.Contracts.csproj" />
     <Project Path="src/Registration.Api/Registration.Api.csproj" />
+    <Project Path="src/Registration.Worker/Registration.Worker.csproj" />
     <Project Path="src/Student.Client/Student.Client.csproj" />
   </Folder>
 </Solution>
